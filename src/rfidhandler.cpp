@@ -5,31 +5,38 @@
 
 RFIDHandler rfid;
 
-// RFID on HSPI
-static SPIClass hspi(HSPI);
 static MFRC522 mfrc522(RFID_CS, RFID_RST);
 
 bool RFIDHandler::begin() {
   Serial.print("RFID init... ");
 
-  hspi.begin(RFID_SCK, RFID_MISO, RFID_MOSI, RFID_CS);
-  mfrc522.PCD_Init(RFID_CS, RFID_RST);
+  pinMode(RFID_CS, OUTPUT);
+  digitalWrite(RFID_CS, HIGH);
+  
+  mfrc522.PCD_Init();
   
   delay(100);
   
-  // Check if reader responds
   byte version = mfrc522.PCD_ReadRegister(MFRC522::VersionReg);
+  Serial.printf("Version: 0x%02X\n", version);
+  
   if (version == 0x00 || version == 0xFF) {
     Serial.println("FEHLER - Keine Verbindung");
     return false;
   }
 
+  // Deselect RFID after init - critical!
+  digitalWrite(RFID_CS, HIGH);
+  
   Serial.printf("OK (v%d.0)\n", version & 0x0F);
   return true;
 }
 
 bool RFIDHandler::cardPresent() {
-  return mfrc522.PICC_IsNewCardPresent() && mfrc522.PICC_ReadCardSerial();
+  digitalWrite(RFID_CS, LOW);
+  bool result = mfrc522.PICC_IsNewCardPresent() && mfrc522.PICC_ReadCardSerial();
+  digitalWrite(RFID_CS, HIGH);  // Deselect after check
+  return result;
 }
 
 String RFIDHandler::getCardID() {
@@ -42,9 +49,9 @@ String RFIDHandler::getCardID() {
   }
   id.toUpperCase();
   mfrc522.PICC_HaltA();
+  digitalWrite(RFID_CS, HIGH);  // Deselect after read
   return id;
 }
 
 void RFIDHandler::loop() {
-  // Can add card removal detection here later
 }

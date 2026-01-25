@@ -3,51 +3,61 @@
 #include "config.h"
 #include "AudioTools.h"
 #include "AudioTools/AudioCodecs/CodecMP3Helix.h"
+#include "AudioTools/AudioCodecs/CodecWAV.h"
 
 AudioHandler audio;
 
 // Audio components
 static I2SStream i2s;
 static VolumeStream volume(i2s);
-static MP3DecoderHelix decoder;
-static EncodedAudioStream out(&volume, &decoder);
+static MP3DecoderHelix mp3Decoder;
+static WAVDecoder wavDecoder;
+static EncodedAudioStream outMp3(&volume, &mp3Decoder);
+static EncodedAudioStream outWav(&volume, &wavDecoder);
 static StreamCopy copier;
 static File audioFile;
+static bool isWav = false;
 
 bool AudioHandler::begin() {
   Serial.print("Audio init... ");
 
-  // Configure I2S output
   auto config = i2s.defaultConfig(TX_MODE);
   config.pin_bck = I2S_BCLK;
   config.pin_ws = I2S_LRC;
   config.pin_data = I2S_DOUT;
   i2s.begin(config);
 
-  // Configure volume
   volume.begin(config);
   volume.setVolume(currentVolume);
 
-  // Start decoder
-  out.begin();
+  outMp3.begin();
+  outWav.begin();
 
   Serial.println("OK");
   return true;
 }
 
 bool AudioHandler::play(const char* path) {
-  // Stop current playback
   if (playing) {
     stop();
   }
 
-  // Open file
   audioFile = sdCard.openFile(path);
   if (!audioFile) {
     return false;
   }
 
-  copier.begin(out, audioFile);
+  // Check file extension
+  String filename = String(path);
+  filename.toLowerCase();
+  isWav = filename.endsWith(".wav");
+
+  if (isWav) {
+    copier.begin(outWav, audioFile);
+  } else {
+    copier.begin(outMp3, audioFile);
+  }
+
   playing = true;
   Serial.printf("Spiele: %s\n", path);
   return true;
