@@ -2,6 +2,7 @@
 #include "sdcard.h"
 #include "audiohandler.h"
 #include "rfidhandler.h"
+#include "mappinghandler.h"
 
 void setup() {
   Serial.begin(115200);
@@ -13,6 +14,11 @@ void setup() {
   }
   sdCard.printSizeInfo();
   sdCard.printFilesInfo();
+
+  if (!mapping.begin()) {
+    Serial.println("Mapping nicht gefunden - weiter ohne");
+  }
+  mapping.printAll();
 
   if (!audio.begin()) {
     while(1);
@@ -29,12 +35,19 @@ void setup() {
 
 void loop() {
   audio.loop();
-  rfid.loop();  // Checks only every 250ms
+  rfid.loop();
 
   String cardID = rfid.getCardID();
   if (cardID.length() > 0) {
     Serial.printf("Karte: %s\n", cardID.c_str());
-    // Later: play mapped file
-    // audio.play("/mp3/0001.mp3");
+    
+    String path = mapping.getPath(cardID);
+    if (path.length() > 0) {
+      String file = path + "/0001.mp3";
+      Serial.printf("Spiele: %s\n", file.c_str());
+      audio.play(file.c_str());
+    } else {
+      Serial.println("Unbekannte Karte");
+    }
   }
 }
