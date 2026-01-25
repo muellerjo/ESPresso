@@ -43,9 +43,8 @@ void loop() {
     
     String path = mapping.getPath(cardID);
     if (path.length() > 0) {
-      String file = path + "/0001.mp3";
-      Serial.printf("Spiele: %s\n", file.c_str());
-      audio.play(file.c_str());
+      // Play folder (plays all audio files in order)
+      audio.playFolder(path.c_str());
     } else {
       Serial.println("Unbekannte Karte");
     }

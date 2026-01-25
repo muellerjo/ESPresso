@@ -16,7 +16,6 @@ static EncodedAudioStream outMp3(&volume, &mp3Decoder);
 static EncodedAudioStream outWav(&volume, &wavDecoder);
 static StreamCopy copier;
 static File audioFile;
-static bool isWav = false;
 
 bool AudioHandler::begin() {
   Serial.print("Audio init... ");
@@ -38,10 +37,41 @@ bool AudioHandler::begin() {
 }
 
 bool AudioHandler::play(const char* path) {
-  if (playing) {
-    stop();
-  }
+  // Single file - clear playlist and play
+  trackCount = 1;
+  currentTrack = 0;
+  playlist[0] = String(path);
+  
+  return playTrack(0);
+}
 
+bool AudioHandler::playFolder(const char* folder) {
+  trackCount = sdCard.getAudioFiles(folder, playlist, MAX_TRACKS);
+  
+  if (trackCount == 0) {
+    Serial.printf("Keine Audiodateien in: %s\n", folder);
+    return false;
+  }
+  
+  Serial.printf("Playlist: %d Dateien in %s\n", trackCount, folder);
+  currentTrack = 0;
+  
+  return playTrack(0);
+}
+
+bool AudioHandler::playTrack(int index) {
+  if (index < 0 || index >= trackCount) {
+    return false;
+  }
+  
+  // Stop current playback
+  if (audioFile) {
+    audioFile.close();
+  }
+  
+  currentTrack = index;
+  const char* path = playlist[currentTrack].c_str();
+  
   audioFile = sdCard.openFile(path);
   if (!audioFile) {
     return false;
@@ -50,16 +80,16 @@ bool AudioHandler::play(const char* path) {
   // Check file extension
   String filename = String(path);
   filename.toLowerCase();
-  isWav = filename.endsWith(".wav");
+  isWavFile = filename.endsWith(".wav");
 
-  if (isWav) {
+  if (isWavFile) {
     copier.begin(outWav, audioFile);
   } else {
     copier.begin(outMp3, audioFile);
   }
 
   playing = true;
-  Serial.printf("Spiele: %s\n", path);
+  Serial.printf("Spiele [%d/%d]: %s\n", currentTrack + 1, trackCount, path);
   return true;
 }
 
@@ -71,12 +101,36 @@ void AudioHandler::stop() {
   Serial.println("Wiedergabe gestoppt");
 }
 
+void AudioHandler::next() {
+  if (currentTrack < trackCount - 1) {
+    playTrack(currentTrack + 1);
+  } else {
+    Serial.println("Playlist Ende");
+    stop();
+  }
+}
+
+void AudioHandler::previous() {
+  if (currentTrack > 0) {
+    playTrack(currentTrack - 1);
+  } else {
+    // Restart current track
+    playTrack(0);
+  }
+}
+
 void AudioHandler::loop() {
   if (playing) {
     if (!copier.copy()) {
       audioFile.close();
-      playing = false;
-      Serial.println("Wiedergabe beendet");
+      
+      // Auto-play next track
+      if (currentTrack < trackCount - 1) {
+        playTrack(currentTrack + 1);
+      } else {
+        playing = false;
+        Serial.println("Playlist beendet");
+      }
     }
   }
 }
@@ -93,4 +147,12 @@ float AudioHandler::getVolume() {
 
 bool AudioHandler::isPlaying() {
   return playing;
+}
+
+int AudioHandler::getCurrentTrack() {
+  return currentTrack + 1;
+}
+
+int AudioHandler::getTotalTracks() {
+  return trackCount;
 }

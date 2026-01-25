@@ -9,7 +9,7 @@ bool SDCardHandler::begin() {
   
   SPI.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
   
-  if (!SD.begin(SD_CS,SPI,4000000)) {
+  if (!SD.begin(SD_CS, SPI, 4000000)) {
     Serial.println("FEHLER - Keine Verbindung");
     initialized = false;
     return false;
@@ -88,4 +88,48 @@ File SDCardHandler::openFile(const char* path) {
     Serial.printf("SD openFile: FEHLER - %s nicht gefunden\n", path);
   }
   return file;
+}
+
+bool SDCardHandler::isAudioFile(const char* filename) {
+  String name = String(filename);
+  name.toLowerCase();
+  return name.endsWith(".mp3") || name.endsWith(".wav");
+}
+
+int SDCardHandler::getAudioFiles(const char* folder, String* fileList, int maxFiles) {
+  if (!initialized) return 0;
+  
+  File dir = SD.open(folder);
+  if (!dir || !dir.isDirectory()) {
+    return 0;
+  }
+  
+  int count = 0;
+  File file = dir.openNextFile();
+  
+  while (file && count < maxFiles) {
+    if (!file.isDirectory() && isAudioFile(file.name())) {
+      // Store full path
+      String path = String(folder);
+      if (!path.endsWith("/")) path += "/";
+      path += file.name();
+      fileList[count] = path;
+      count++;
+    }
+    file = dir.openNextFile();
+  }
+  dir.close();
+  
+  // Sort alphabetically (simple bubble sort)
+  for (int i = 0; i < count - 1; i++) {
+    for (int j = 0; j < count - i - 1; j++) {
+      if (fileList[j] > fileList[j + 1]) {
+        String temp = fileList[j];
+        fileList[j] = fileList[j + 1];
+        fileList[j + 1] = temp;
+      }
+    }
+  }
+  
+  return count;
 }
