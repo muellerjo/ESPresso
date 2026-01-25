@@ -14,6 +14,9 @@
 #define I2S_BCLK     26
 #define I2S_LRC      27
 
+// I2C Display
+#define DISPLAY_SDA  16
+#define DISPLAY_SCL  17
 
 // RFID Pins (HSPI)
 #define RFID_CS      15   // RC522 "SDA" Pin
