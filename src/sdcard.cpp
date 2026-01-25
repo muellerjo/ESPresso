@@ -1,4 +1,5 @@
 #include "sdcard.h"
+#include "spimanager.h"
 #include "config.h"
 #include <SPI.h>
 
@@ -7,20 +8,23 @@ SDCardHandler sdCard;
 bool SDCardHandler::begin() {
   Serial.print("SD Card init... ");
   
-  SPI.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
+  spiManager.select(SPI_SD);
   
-  if (!SD.begin(SD_CS,SPI,4000000)) {
+  if (!SD.begin(SD_CS, SPI, 4000000)) {
     Serial.println("FEHLER - Keine Verbindung");
+    spiManager.release();
     initialized = false;
     return false;
   }
   
   if (SD.cardType() == CARD_NONE) {
     Serial.println("FEHLER - Keine Karte");
+    spiManager.release();
     initialized = false;
     return false;
   }
   
+  spiManager.release();
   Serial.println("OK");
   initialized = true;
   return true;
@@ -32,9 +36,11 @@ void SDCardHandler::printSizeInfo() {
     return;
   }
   
+  spiManager.select(SPI_SD);
   uint64_t total = SD.cardSize() / (1024 * 1024);
   uint64_t used = SD.usedBytes() / (1024 * 1024);
   uint64_t free = total - used;
+  spiManager.release();
   
   Serial.printf("SD Size: %llu MB total, %llu MB frei\n", total, free);
 }
@@ -45,9 +51,11 @@ void SDCardHandler::printFilesInfo() {
     return;
   }
   
+  spiManager.select(SPI_SD);
   int files = 0;
   int dirs = 0;
   countItems("/", files, dirs);
+  spiManager.release();
   
   Serial.printf("SD Files: %d Dateien, %d Ordner\n", files, dirs);
 }
@@ -83,9 +91,14 @@ File SDCardHandler::openFile(const char* path) {
     return File();
   }
   
+  spiManager.select(SPI_SD);
   File file = SD.open(path);
+  // Keep SD selected while file is open
+  
   if (!file) {
     Serial.printf("SD openFile: FEHLER - %s nicht gefunden\n", path);
+    spiManager.release();
   }
+  
   return file;
 }

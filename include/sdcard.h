@@ -11,6 +11,7 @@ public:
   void printSizeInfo();
   void printFilesInfo();
   File openFile(const char* path);
+  bool isInitialized() { return initialized; }
   
 private:
   bool initialized = false;

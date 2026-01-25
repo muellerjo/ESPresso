@@ -1,5 +1,6 @@
 #include "audiohandler.h"
 #include "sdcard.h"
+#include "spimanager.h"
 #include "config.h"
 #include "AudioTools.h"
 #include "AudioTools/AudioCodecs/CodecMP3Helix.h"
@@ -37,35 +38,80 @@ bool AudioHandler::begin() {
 
 bool AudioHandler::play(const char* path) {
   // Stop current playback
+<<<<<<< Updated upstream
   if (playing) {
     stop();
   }
 
   // Open file
+=======
+  if (state != AUDIO_STOPPED) {
+    stop();
+  }
+
+  // Open file (keeps SPI_SD selected)
+>>>>>>> Stashed changes
   audioFile = sdCard.openFile(path);
   if (!audioFile) {
     return false;
   }
 
+<<<<<<< Updated upstream
   copier.begin(out, audioFile);
   playing = true;
+=======
+  // Check file extension
+  String filename = String(path);
+  filename.toLowerCase();
+  isWavFile = filename.endsWith(".wav");
+
+  if (isWavFile) {
+    copier.begin(outWav, audioFile);
+  } else {
+    copier.begin(outMp3, audioFile);
+  }
+
+  currentFile = path;
+  state = AUDIO_PLAYING;
+>>>>>>> Stashed changes
   Serial.printf("Spiele: %s\n", path);
   return true;
 }
 
-void AudioHandler::stop() {
+void AudioHandler::closeFile() {
   if (audioFile) {
     audioFile.close();
+    spiManager.release();
   }
-  playing = false;
+}
+
+void AudioHandler::stop() {
+  closeFile();
+  state = AUDIO_STOPPED;
+  currentFile = "";
   Serial.println("Wiedergabe gestoppt");
 }
 
+void AudioHandler::pause() {
+  if (state == AUDIO_PLAYING) {
+    state = AUDIO_PAUSED;
+    Serial.println("Wiedergabe pausiert");
+  }
+}
+
+void AudioHandler::resume() {
+  if (state == AUDIO_PAUSED) {
+    state = AUDIO_PLAYING;
+    Serial.println("Wiedergabe fortgesetzt");
+  }
+}
+
 void AudioHandler::loop() {
-  if (playing) {
+  if (state == AUDIO_PLAYING) {
     if (!copier.copy()) {
-      audioFile.close();
-      playing = false;
+      closeFile();
+      state = AUDIO_STOPPED;
+      currentFile = "";
       Serial.println("Wiedergabe beendet");
     }
   }
@@ -82,5 +128,13 @@ float AudioHandler::getVolume() {
 }
 
 bool AudioHandler::isPlaying() {
+<<<<<<< Updated upstream
   return playing;
+=======
+  return state == AUDIO_PLAYING;
+}
+
+AudioState AudioHandler::getState() {
+  return state;
+>>>>>>> Stashed changes
 }
