@@ -15,6 +15,7 @@ static EncodedAudioStream outMp3(&volume, &mp3Decoder);
 static EncodedAudioStream outWav(&volume, &wavDecoder);
 static StreamCopy copier;
 static File audioFile;
+static bool isWav = false;
 
 bool AudioHandler::begin() {
   Serial.print("Audio init... ");
