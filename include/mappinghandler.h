@@ -2,22 +2,18 @@
 #define MAPPINGHANDLER_H
 
 #include <Arduino.h>
-#include <map>
 
 class MappingHandler {
 public:
   bool begin();
-  bool load();
-  bool save();
   String getPath(const String& cardID);
-  bool addMapping(const String& cardID, const String& path);
-  bool removeMapping(const String& cardID);
   void printAll();
-  int count();
 
 private:
-  std::map<String, String> mappings;
-  const char* filename = "/mapping.txt";
+  static const int MAX_MAPPINGS = 50;
+  String cardIDs[MAX_MAPPINGS];
+  String paths[MAX_MAPPINGS];
+  int count = 0;
 };
 
 extern MappingHandler mapping;

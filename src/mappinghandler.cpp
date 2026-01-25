@@ -1,28 +1,19 @@
 #include "mappinghandler.h"
-#include "sdcard.h"
 #include <SD.h>
 
 MappingHandler mapping;
 
 bool MappingHandler::begin() {
   Serial.print("Mapping init... ");
-  if (!load()) {
+  
+  File file = SD.open("/mapping.txt", FILE_READ);
+  if (!file) {
     Serial.println("FEHLER - Datei nicht gefunden");
     return false;
   }
-  Serial.printf("OK (%d Eintraege)\n", count());
-  return true;
-}
 
-bool MappingHandler::load() {
-  mappings.clear();
-
-  File file = SD.open(filename, FILE_READ);
-  if (!file) {
-    return false;
-  }
-
-  while (file.available()) {
+  count = 0;
+  while (file.available() && count < MAX_MAPPINGS) {
     String line = file.readStringUntil('\n');
     line.trim();
     
@@ -38,31 +29,15 @@ bool MappingHandler::load() {
       cardID.trim();
       path.trim();
       cardID.toUpperCase();
-      mappings[cardID] = path;
+      
+      cardIDs[count] = cardID;
+      paths[count] = path;
+      count++;
     }
   }
 
   file.close();
-  return true;
-}
-
-bool MappingHandler::save() {
-  File file = SD.open(filename, FILE_WRITE);
-  if (!file) {
-    Serial.println("Mapping save: FEHLER");
-    return false;
-  }
-
-  file.println("# RFID Mapping");
-  file.println("# Format: CARDID=/pfad/zum/ordner");
-  file.println();
-
-  for (auto const& entry : mappings) {
-    file.printf("%s=%s\n", entry.first.c_str(), entry.second.c_str());
-  }
-
-  file.close();
-  Serial.println("Mapping gespeichert");
+  Serial.printf("OK (%d Eintraege)\n", count);
   return true;
 }
 
@@ -70,38 +45,17 @@ String MappingHandler::getPath(const String& cardID) {
   String id = cardID;
   id.toUpperCase();
   
-  if (mappings.find(id) != mappings.end()) {
-    return mappings[id];
+  for (int i = 0; i < count; i++) {
+    if (cardIDs[i] == id) {
+      return paths[i];
+    }
   }
   return "";
 }
 
-bool MappingHandler::addMapping(const String& cardID, const String& path) {
-  String id = cardID;
-  id.toUpperCase();
-  mappings[id] = path;
-  return save();
-}
-
-bool MappingHandler::removeMapping(const String& cardID) {
-  String id = cardID;
-  id.toUpperCase();
-  
-  if (mappings.find(id) != mappings.end()) {
-    mappings.erase(id);
-    return save();
-  }
-  return false;
-}
-
 void MappingHandler::printAll() {
   Serial.println("=== Mappings ===");
-  for (auto const& entry : mappings) {
-    Serial.printf("  %s -> %s\n", entry.first.c_str(), entry.second.c_str());
+  for (int i = 0; i < count; i++) {
+    Serial.printf("  %s -> %s\n", cardIDs[i].c_str(), paths[i].c_str());
   }
-  Serial.printf("Total: %d\n", count());
-}
-
-int MappingHandler::count() {
-  return mappings.size();
 }

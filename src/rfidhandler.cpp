@@ -3,6 +3,8 @@
 #include <SPI.h>
 #include <MFRC522.h>
 
+extern SPIClass HSPIRFID;
+
 RFIDHandler rfid;
 
 static MFRC522 mfrc522(RFID_CS, RFID_RST);
@@ -10,14 +12,13 @@ static MFRC522 mfrc522(RFID_CS, RFID_RST);
 bool RFIDHandler::begin() {
   Serial.print("RFID init... ");
 
-  pinMode(RFID_CS, OUTPUT);
-  digitalWrite(RFID_CS, HIGH);
+  HSPIRFID.begin(RFID_SCK, RFID_MISO, RFID_MOSI, RFID_CS);
   
   mfrc522.PCD_Init();
-  
   delay(100);
   
   byte version = mfrc522.PCD_ReadRegister(MFRC522::VersionReg);
+  
   Serial.printf("Version: 0x%02X\n", version);
   
   if (version == 0x00 || version == 0xFF) {
@@ -25,33 +26,46 @@ bool RFIDHandler::begin() {
     return false;
   }
 
-  // Deselect RFID after init - critical!
-  digitalWrite(RFID_CS, HIGH);
-  
   Serial.printf("OK (v%d.0)\n", version & 0x0F);
   return true;
 }
 
-bool RFIDHandler::cardPresent() {
-  digitalWrite(RFID_CS, LOW);
-  bool result = mfrc522.PICC_IsNewCardPresent() && mfrc522.PICC_ReadCardSerial();
-  digitalWrite(RFID_CS, HIGH);  // Deselect after check
-  return result;
+bool RFIDHandler::checkCard() {
+  if (mfrc522.PICC_IsNewCardPresent() && mfrc522.PICC_ReadCardSerial()) {
+    currentCardID = "";
+    for (byte i = 0; i < mfrc522.uid.size; i++) {
+      if (mfrc522.uid.uidByte[i] < 0x10) {
+        currentCardID += "0";
+      }
+      currentCardID += String(mfrc522.uid.uidByte[i], HEX);
+    }
+    currentCardID.toUpperCase();
+    mfrc522.PICC_HaltA();
+    
+    if (currentCardID != lastCardID) {
+      lastCardID = currentCardID;
+      newCard = true;
+      return true;
+    }
+  } else {
+    // No card present - reset lastCardID so same card can be detected again
+    lastCardID = "";
+  }
+  return false;
 }
 
 String RFIDHandler::getCardID() {
-  String id = "";
-  for (byte i = 0; i < mfrc522.uid.size; i++) {
-    if (mfrc522.uid.uidByte[i] < 0x10) {
-      id += "0";
-    }
-    id += String(mfrc522.uid.uidByte[i], HEX);
+  if (newCard) {
+    newCard = false;
+    return currentCardID;
   }
-  id.toUpperCase();
-  mfrc522.PICC_HaltA();
-  digitalWrite(RFID_CS, HIGH);  // Deselect after read
-  return id;
+  return "";  // Return empty if no new card
 }
 
 void RFIDHandler::loop() {
+  unsigned long now = millis();
+  if (now - lastCheck >= CHECK_INTERVAL) {
+    lastCheck = now;
+    checkCard();
+  }
 }

@@ -14,6 +14,9 @@
 #define I2S_BCLK     26
 #define I2S_LRC      27
 
+// I2C Display
+#define DISPLAY_SDA  16
+#define DISPLAY_SCL  17
 
 // RFID Pins (HSPI)
 #define RFID_CS      15   // RC522 "SDA" Pin
@@ -23,6 +26,10 @@
 #define RFID_SCK     14
 // IRQ nicht genutzt
 
+// Buttons
+#define BTN_PLAY_PAUSE  33
+#define BTN_NEXT        32
+#define BTN_PREV        2
 
 // Battery (LOLIN intern)
 #define BATTERY_PIN     34

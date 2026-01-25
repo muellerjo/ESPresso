@@ -11,10 +11,15 @@ public:
   void printSizeInfo();
   void printFilesInfo();
   File openFile(const char* path);
+  bool isInitialized() { return initialized; }
   
+  // Folder handling
+  int getAudioFiles(const char* folder, String* fileList, int maxFiles);
+
 private:
   bool initialized = false;
   void countItems(const char* path, int& files, int& dirs);
+  bool isAudioFile(const char* filename);
 };
 
 extern SDCardHandler sdCard;
