@@ -7,17 +7,14 @@ class DisplayHandler {
 public:
   bool begin();
   void loop();
-  void showStartup();
-  void showPlaying(const char* title, int track, int total);
-  void showVolume(int percent);
+  void showText(const char* text);
   void showCard(const char* cardID);
-  void showMessage(const char* line1, const char* line2 = "");
-  void showWaiting();
 
 private:
   unsigned long lastUpdate = 0;
-  const unsigned long UPDATE_INTERVAL = 250;
-  bool needsUpdate = true;
+  int lastTrack = -1;
+  bool lastPlaying = false;
+  bool lastPaused = false;
 };
 
 extern DisplayHandler display;
