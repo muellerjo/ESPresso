@@ -29,7 +29,7 @@
 // Buttons
 #define BTN_PLAY_PAUSE  33
 #define BTN_NEXT        32
-#define BTN_PREV        35
+#define BTN_PREV        2
 
 // Battery (LOLIN intern)
 #define BATTERY_PIN     34
