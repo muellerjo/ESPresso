@@ -26,6 +26,10 @@
 #define RFID_SCK     14
 // IRQ nicht genutzt
 
+// Buttons
+#define BTN_PLAY_PAUSE  33
+#define BTN_NEXT        32
+#define BTN_PREV        35
 
 // Battery (LOLIN intern)
 #define BATTERY_PIN     34

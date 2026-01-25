@@ -7,7 +7,6 @@
 
 AudioHandler audio;
 
-// Audio components
 static I2SStream i2s;
 static VolumeStream volume(i2s);
 static MP3DecoderHelix mp3Decoder;
@@ -37,10 +36,10 @@ bool AudioHandler::begin() {
 }
 
 bool AudioHandler::play(const char* path) {
-  // Single file - clear playlist and play
   trackCount = 1;
   currentTrack = 0;
   playlist[0] = String(path);
+  paused = false;
   
   return playTrack(0);
 }
@@ -55,6 +54,7 @@ bool AudioHandler::playFolder(const char* folder) {
   
   Serial.printf("Playlist: %d Dateien in %s\n", trackCount, folder);
   currentTrack = 0;
+  paused = false;
   
   return playTrack(0);
 }
@@ -64,7 +64,6 @@ bool AudioHandler::playTrack(int index) {
     return false;
   }
   
-  // Stop current playback
   if (audioFile) {
     audioFile.close();
   }
@@ -77,7 +76,6 @@ bool AudioHandler::playTrack(int index) {
     return false;
   }
 
-  // Check file extension
   String filename = String(path);
   filename.toLowerCase();
   isWavFile = filename.endsWith(".wav");
@@ -89,6 +87,7 @@ bool AudioHandler::playTrack(int index) {
   }
 
   playing = true;
+  paused = false;
   Serial.printf("Spiele [%d/%d]: %s\n", currentTrack + 1, trackCount, path);
   return true;
 }
@@ -98,7 +97,32 @@ void AudioHandler::stop() {
     audioFile.close();
   }
   playing = false;
-  Serial.println("Wiedergabe gestoppt");
+  paused = false;
+  Serial.println("Gestoppt");
+}
+
+void AudioHandler::pause() {
+  if (playing && !paused) {
+    paused = true;
+    Serial.println("Pausiert");
+  }
+}
+
+void AudioHandler::resume() {
+  if (playing && paused) {
+    paused = false;
+    Serial.println("Fortgesetzt");
+  }
+}
+
+void AudioHandler::togglePause() {
+  if (!playing) return;
+  
+  if (paused) {
+    resume();
+  } else {
+    pause();
+  }
 }
 
 void AudioHandler::next() {
@@ -114,17 +138,15 @@ void AudioHandler::previous() {
   if (currentTrack > 0) {
     playTrack(currentTrack - 1);
   } else {
-    // Restart current track
     playTrack(0);
   }
 }
 
 void AudioHandler::loop() {
-  if (playing) {
+  if (playing && !paused) {
     if (!copier.copy()) {
       audioFile.close();
       
-      // Auto-play next track
       if (currentTrack < trackCount - 1) {
         playTrack(currentTrack + 1);
       } else {
@@ -146,7 +168,11 @@ float AudioHandler::getVolume() {
 }
 
 bool AudioHandler::isPlaying() {
-  return playing;
+  return playing && !paused;
+}
+
+bool AudioHandler::isPaused() {
+  return paused;
 }
 
 int AudioHandler::getCurrentTrack() {
