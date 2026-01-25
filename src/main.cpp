@@ -18,7 +18,7 @@ void setup() {
   }
 
   audio.setVolume(0.6);
-  audio.play("/mp3/0001.mp3");
+  audio.play("/system/mixkit-retro-game-notification-212.wav");
 }
 
 void loop() {
