@@ -18,20 +18,23 @@ public:
   ButtonEvent getEvent();
 
 private:
+  static const unsigned long DEBOUNCE_MS = 30;
+  static const unsigned long COMBO_MS    = 5000;
+
   ButtonEvent currentEvent = BTN_NONE;
-  
-  bool lastPlayPause = HIGH;
-  bool lastNext = HIGH;
-  bool lastPrev = HIGH;
 
-  unsigned long lastDebounce   = 0;
-  const unsigned long DEBOUNCE_MS = 50;
+  // Per-button debounce state
+  struct Btn {
+    int  pin;
+    bool raw     = HIGH;  // last raw reading
+    bool stable  = HIGH;  // debounced state
+    unsigned long changed = 0;  // time of last raw change
+  } btns[3];  // 0=play/pause, 1=next, 2=prev
 
-  // NEXT+PREV combo tracking
-  bool          comboActive  = false;
-  bool          comboFired   = false;
-  unsigned long comboStart   = 0;
-  const unsigned long COMBO_MS = 5000;
+  // NEXT+PREV combo tracking (uses debounced states)
+  bool          comboActive = false;
+  bool          comboFired  = false;
+  unsigned long comboStart  = 0;
 };
 
 extern ButtonHandler buttons;

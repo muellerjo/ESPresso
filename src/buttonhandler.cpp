@@ -5,11 +5,10 @@ ButtonHandler buttons;
 
 bool ButtonHandler::begin() {
   Serial.print("Buttons init... ");
-  
-  pinMode(BTN_PLAY_PAUSE, INPUT_PULLUP);
-  pinMode(BTN_NEXT, INPUT_PULLUP);
-  pinMode(BTN_PREV, INPUT_PULLUP);
-  
+  btns[0].pin = BTN_PLAY_PAUSE;
+  btns[1].pin = BTN_NEXT;
+  btns[2].pin = BTN_PREV;
+  for (auto& b : btns) pinMode(b.pin, INPUT_PULLUP);
   Serial.println("OK");
   return true;
 }
@@ -17,43 +16,46 @@ bool ButtonHandler::begin() {
 void ButtonHandler::loop() {
   unsigned long now = millis();
 
-  bool playPause = digitalRead(BTN_PLAY_PAUSE);
-  bool next      = digitalRead(BTN_NEXT);
-  bool prev      = digitalRead(BTN_PREV);
+  // ── Per-button debounce ─────────────────────────────────────────────────────
+  for (auto& b : btns) {
+    bool reading = digitalRead(b.pin);
+    if (reading != b.raw) {
+      b.raw     = reading;
+      b.changed = now;
+    }
+    // Only accept the new state after it has been stable for DEBOUNCE_MS
+    if ((now - b.changed) >= DEBOUNCE_MS && reading != b.stable) {
+      bool prev = b.stable;
+      b.stable  = reading;
+      if (prev == HIGH && reading == LOW) {
+        // Falling edge = button pressed
+        switch (&b - btns) {
+          case 0: currentEvent = BTN_PLAY_PAUSE_PRESS; break;
+          case 1: currentEvent = BTN_NEXT_PRESS;        break;
+          case 2: currentEvent = BTN_PREV_PRESS;        break;
+        }
+      }
+    }
+  }
 
-  // Hidden-gem combo: NEXT + PREV held simultaneously for COMBO_MS
-  if (next == LOW && prev == LOW) {
+  // ── NEXT + PREV combo (uses debounced states) ───────────────────────────────
+  bool nextHeld = (btns[1].stable == LOW);
+  bool prevHeld = (btns[2].stable == LOW);
+
+  if (nextHeld && prevHeld) {
     if (!comboActive) { comboActive = true; comboFired = false; comboStart = now; }
     if (!comboFired && now - comboStart >= COMBO_MS) {
       currentEvent = BTN_PAIRING_ENTER;
-      comboFired = true;
+      comboFired   = true;
     }
   } else {
     comboActive = false;
     comboFired  = false;
   }
-
-  // Individual presses (only when both aren't held together)
-  if (now - lastDebounce >= DEBOUNCE_MS && !(next == LOW && prev == LOW)) {
-    if (lastPlayPause == HIGH && playPause == LOW) {
-      currentEvent = BTN_PLAY_PAUSE_PRESS;
-      lastDebounce = now;
-    } else if (lastNext == HIGH && next == LOW) {
-      currentEvent = BTN_NEXT_PRESS;
-      lastDebounce = now;
-    } else if (lastPrev == HIGH && prev == LOW) {
-      currentEvent = BTN_PREV_PRESS;
-      lastDebounce = now;
-    }
-  }
-
-  lastPlayPause = playPause;
-  lastNext      = next;
-  lastPrev      = prev;
 }
 
 ButtonEvent ButtonHandler::getEvent() {
   ButtonEvent evt = currentEvent;
-  currentEvent = BTN_NONE;
+  currentEvent    = BTN_NONE;
   return evt;
 }
