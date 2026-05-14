@@ -11,15 +11,7 @@ public:
   void showCard(const char* cardID);
 
 private:
-  // Redraw throttle
-  unsigned long lastUpdate = 0;
-
-  // Cached audio state for change detection
-  int   lastTrack = -1;
-  bool  lastPlaying = false;
-  bool  lastPaused  = false;
-  float lastTrackProgress   = -1.0f;
-  float lastPlaylistProgress = -1.0f;
+  // Cached names for scroll-reset detection (written+read only in display task)
   String lastPlaylistName = "";
   String lastTrackName    = "";
 

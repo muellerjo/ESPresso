@@ -29,12 +29,22 @@ static const unsigned long SCROLL_PAUSE_MS = 2000;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+static void displayTaskFn(void*) {
+  for (;;) {
+    display.drawScreen();
+    vTaskDelay(pdMS_TO_TICKS(300));
+  }
+}
+
 bool DisplayHandler::begin() {
   Serial.print("Display init... ");
+  Wire.setClock(400000);  // 400 kHz fast-mode: sendBuffer ~23 ms instead of ~95 ms
   Wire.begin(DISPLAY_SDA, DISPLAY_SCL);
   u8g2.begin();
-  Serial.println("OK");
   showText("Starting...");
+  // Pin display to core 0 so I2C blocking never starves the audio copier on core 1
+  xTaskCreatePinnedToCore(displayTaskFn, "display", 4096, NULL, 1, NULL, 0);
+  Serial.println("OK");
   return true;
 }
 
@@ -110,6 +120,14 @@ void DisplayHandler::drawScreen() {
   String  plName   = audio.getPlaylistName();
   String  trName   = audio.getTrackName();
 
+  // Reset scroll offsets when content changes
+  if (plName != lastPlaylistName) {
+    scrollPL = 0; scrollPLPaused = false; lastPlaylistName = plName;
+  }
+  if (trName != lastTrackName) {
+    scrollTR = 0; scrollTRPaused = false; lastTrackName = trName;
+  }
+
   u8g2.clearBuffer();
 
   // ── Row 1: status icon + playlist name ─────────────────────────────────────
@@ -162,42 +180,6 @@ void DisplayHandler::drawScreen() {
 }
 
 // ── Loop ──────────────────────────────────────────────────────────────────────
-
-void DisplayHandler::loop() {
-  bool   playing = audio.isPlaying();
-  bool   paused  = audio.isPaused();
-  int    track   = audio.getCurrentTrack();
-  float  tProg   = audio.getTrackProgress();
-  float  plProg  = audio.getPlaylistProgress();
-  String plName  = audio.getPlaylistName();
-  String trName  = audio.getTrackName();
-
-  // Reset scroll when content changes
-  if (plName != lastPlaylistName) {
-    scrollPL = 0; scrollPLPaused = false; lastPlaylistName = plName;
-  }
-  if (trName != lastTrackName) {
-    scrollTR = 0; scrollTRPaused = false; lastTrackName = trName;
-  }
-
-  unsigned long now = millis();
-  bool stateChanged   = (playing != lastPlaying || paused != lastPaused || track != lastTrack);
-  bool progressMoved  = (fabs(tProg  - lastTrackProgress)    > 0.005f ||
-                          fabs(plProg - lastPlaylistProgress) > 0.005f);
-  // 250 ms when active: sendBuffer() blocks ~20 ms over I2C, so 60 ms was
-  // eating 33 % of CPU and starving the audio copier. Scroll speed is kept
-  // constant by tickScroll advancing proportionally to elapsed time.
-  unsigned long interval = (playing || paused) ? 250u : 500u;
-  bool timeForUpdate = (now - lastUpdate >= interval);
-
-  if (!stateChanged && !progressMoved && !timeForUpdate) return;
-
-  lastPlaying          = playing;
-  lastPaused           = paused;
-  lastTrack            = track;
-  lastTrackProgress    = tProg;
-  lastPlaylistProgress = plProg;
-  lastUpdate           = now;
-
-  drawScreen();
-}
+// Display is driven by a FreeRTOS task on core 0 (started in begin()).
+// This stub keeps main.cpp's display.loop() call valid.
+void DisplayHandler::loop() {}
