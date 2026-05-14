@@ -133,3 +133,34 @@ int SDCardHandler::getAudioFiles(const char* folder, String* fileList, int maxFi
   
   return count;
 }
+
+int SDCardHandler::listSubdirs(const char* path, String* names, int maxItems) {
+  if (!initialized) return 0;
+  File dir = SD.open(path);
+  if (!dir || !dir.isDirectory()) return 0;
+
+  int count = 0;
+  File entry = dir.openNextFile();
+  while (entry && count < maxItems) {
+    if (entry.isDirectory()) {
+      String name = String(entry.name());
+      if (!name.startsWith(".")) {
+        names[count++] = name;
+      }
+    }
+    entry = dir.openNextFile();
+  }
+  dir.close();
+
+  // Sort alphabetically
+  for (int i = 0; i < count - 1; i++)
+    for (int j = 0; j < count - i - 1; j++)
+      if (names[j] > names[j+1]) { String t = names[j]; names[j] = names[j+1]; names[j+1] = t; }
+
+  return count;
+}
+
+bool SDCardHandler::hasAudioFiles(const char* path) {
+  String dummy[1];
+  return getAudioFiles(path, dummy, 1) > 0;
+}

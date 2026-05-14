@@ -1,5 +1,6 @@
 #include "displayhandler.h"
 #include "audiohandler.h"
+#include "pairinghandler.h"
 #include "config.h"
 #include <U8g2lib.h>
 #include <Wire.h>
@@ -31,7 +32,11 @@ static const unsigned long SCROLL_PAUSE_MS = 2000;
 
 static void displayTaskFn(void*) {
   for (;;) {
-    display.drawScreen();
+    if (pairing.isActive()) {
+      display.drawPairingScreen();
+    } else {
+      display.drawScreen();
+    }
     vTaskDelay(pdMS_TO_TICKS(300));
   }
 }
@@ -174,6 +179,102 @@ void DisplayHandler::drawScreen() {
     drawProgressBar(0, BAR2_Y, BAR_W, BAR2_H, plProg);
   } else {
     u8g2.drawRFrame(0, BAR2_Y, BAR_W, BAR2_H, 3);
+  }
+
+  u8g2.sendBuffer();
+}
+
+// ── Pairing screen ────────────────────────────────────────────────────────────
+
+void DisplayHandler::drawPairingScreen() {
+  using S = PairingHandler::State;
+  S state = pairing.getState();
+
+  u8g2.clearBuffer();
+  u8g2.setFont(u8g2_font_7x13B_tf);
+
+  // ── Header ─────────────────────────────────────────────────────────────────
+  u8g2.drawStr(0, 12, "\x2a PAIRING");   // ★ as asterisk (latin1)
+  u8g2.drawHLine(0, 14, 128);
+
+  // ── Body by state ──────────────────────────────────────────────────────────
+  if (state == S::WAIT_CARD) {
+    u8g2.setFont(u8g2_font_6x10_tf);
+    u8g2.drawStr(4, 32, "Karte auf Leser");
+    u8g2.drawStr(4, 44, "legen...");
+
+  } else if (state == S::CONFIRM_CARD) {
+    u8g2.setFont(u8g2_font_5x7_tf);
+    u8g2.drawStr(0, 26, "Unbekannte Karte:");
+    u8g2.setFont(u8g2_font_6x10_tf);
+    // Truncate card ID to fit
+    char id[18]; snprintf(id, sizeof(id), "%.17s", pairing.getPendingCard());
+    u8g2.drawStr(0, 38, id);
+    u8g2.setFont(u8g2_font_5x7_tf);
+    u8g2.drawStr(0, 52, "Play=Zuweisen  Andere=Nein");
+
+  } else if (state == S::BROWSING) {
+    // Current path (tiny)
+    u8g2.setFont(u8g2_font_5x7_tf);
+    const char* cp = pairing.getCurrentPath();
+    int cpW = u8g2.getStrWidth(cp);
+    // Right-truncate if too wide: show last chars
+    if (cpW > 128) {
+      int skip = 0;
+      while (u8g2.getStrWidth(cp + skip) > 122) skip++;
+      u8g2.drawStr(0, 22, "...");
+      u8g2.drawStr(18, 22, cp + skip);
+    } else {
+      u8g2.drawStr(0, 22, cp);
+    }
+    u8g2.drawHLine(0, 24, 128);
+
+    // Entry list (4 visible rows)
+    static const int ROW_H = 10;
+    static const int ROW_Y0 = 25;
+
+    int vTop  = pairing.getViewTop();
+    int vCur  = pairing.getCursor();
+    bool atRoot = pairing.isAtRoot();
+    const String* entries    = pairing.getEntries();
+    int           entryCount = pairing.getEntryCount();
+
+    for (int row = 0; row < 4; row++) {
+      int vi = vTop + row;         // virtual index
+      int yTop = ROW_Y0 + row * ROW_H;
+      int yTxt = yTop + ROW_H - 2; // baseline
+
+      char label[22];
+      if (vi == 0) {
+        snprintf(label, sizeof(label), atRoot ? "[ Abbruch ]" : "[<- Zurueck]");
+      } else if (vi == 1) {
+        snprintf(label, sizeof(label), "[* WAEHLEN  ]");
+      } else {
+        int ei = vi - 2;
+        if (ei >= entryCount) break;
+        snprintf(label, sizeof(label), "%.20s/", entries[ei].c_str());
+      }
+
+      if (vi == vCur) {
+        // Highlighted row
+        u8g2.setDrawColor(1);
+        u8g2.drawBox(0, yTop, 128, ROW_H);
+        u8g2.setDrawColor(0);
+        u8g2.setFont(u8g2_font_6x10_tf);
+        u8g2.drawStr(2, yTxt, label);
+        u8g2.setDrawColor(1);
+      } else {
+        u8g2.setFont(u8g2_font_6x10_tf);
+        u8g2.drawStr(2, yTxt, label);
+      }
+    }
+
+  } else if (state == S::SAVED) {
+    u8g2.setFont(u8g2_font_6x10_tf);
+    u8g2.drawStr(0, 30, "Gespeichert!");
+    u8g2.setFont(u8g2_font_5x7_tf);
+    char id[18]; snprintf(id, sizeof(id), "%.17s", pairing.getPendingCard());
+    u8g2.drawStr(0, 44, id);
   }
 
   u8g2.sendBuffer();

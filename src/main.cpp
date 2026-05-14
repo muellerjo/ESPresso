@@ -5,6 +5,7 @@
 #include "mappinghandler.h"
 #include "buttonhandler.h"
 #include "displayhandler.h"
+#include "pairinghandler.h"
 
 void setup() {
   Serial.begin(115200);
@@ -28,8 +29,29 @@ void loop() {
   rfid.loop();
   buttons.loop();
   display.loop();
+  pairing.loop();
 
-  switch (buttons.getEvent()) {
+  ButtonEvent evt = buttons.getEvent();
+
+  // Hidden gem: NEXT + PREV held 5 s → enter pairing mode
+  if (evt == BTN_PAIRING_ENTER && !pairing.isActive()) {
+    pairing.enterWaitCard();
+    return;
+  }
+
+  // Route button events to pairing when active
+  if (pairing.isActive()) {
+    pairing.handleEvent(evt);
+    // Also route new card reads while waiting for a card to pair
+    String cardID = rfid.getCardID();
+    if (cardID.length() > 0 && pairing.isWaitingCard()) {
+      pairing.setCard(cardID);
+    }
+    return;
+  }
+
+  // Normal playback
+  switch (evt) {
     case BTN_PLAY_PAUSE_PRESS: audio.togglePause(); break;
     case BTN_NEXT_PRESS:       audio.next(); break;
     case BTN_PREV_PRESS:       audio.previous(); break;
@@ -38,10 +60,11 @@ void loop() {
 
   String cardID = rfid.getCardID();
   if (cardID.length() > 0) {
-    display.showCard(cardID.c_str());
     String path = mapping.getPath(cardID);
     if (path.length() > 0) {
       audio.playFolder(path.c_str());
+    } else {
+      pairing.enterWithCard(cardID);  // unknown card → ask parent
     }
   }
 }

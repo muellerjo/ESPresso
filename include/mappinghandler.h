@@ -7,6 +7,7 @@ class MappingHandler {
 public:
   bool begin();
   String getPath(const String& cardID);
+  bool addMapping(const String& cardID, const String& path);
   void printAll();
 
 private:

@@ -9,7 +9,8 @@ public:
   void loop();
   void showText(const char* text);
   void showCard(const char* cardID);
-  void drawScreen();  // called from FreeRTOS task on core 0
+  void drawScreen();        // normal playback screen (core 0 task)
+  void drawPairingScreen(); // pairing mode screen   (core 0 task)
 
 private:
   // Cached names for scroll-reset detection (written+read only in display task)

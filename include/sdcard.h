@@ -13,8 +13,9 @@ public:
   File openFile(const char* path);
   bool isInitialized() { return initialized; }
   
-  // Folder handling
   int getAudioFiles(const char* folder, String* fileList, int maxFiles);
+  int listSubdirs(const char* path, String* names, int maxItems);
+  bool hasAudioFiles(const char* path);
 
 private:
   bool initialized = false;
