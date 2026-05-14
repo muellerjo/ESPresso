@@ -32,7 +32,7 @@
 #define BTN_PREV        2
 
 // Battery (LOLIN intern)
-#define BATTERY_PIN     34
+#define BATTERY_PIN     35
 #define VOLTAGE_DIVIDER 2.0  // LOLIN hat 100k/100k Teiler
 
 // Li-Ion / LiPo Spannungsgrenzen

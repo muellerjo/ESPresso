@@ -18,20 +18,19 @@ public:
   ButtonEvent getEvent();
 
 private:
-  static const unsigned long DEBOUNCE_MS = 30;
-  static const unsigned long COMBO_MS    = 5000;
+  static const unsigned long DEBOUNCE_MS = 30;   // stable time before accepting press
+  static const unsigned long HOLDOFF_MS  = 250;  // minimum time between two events on same btn
+  static const unsigned long COMBO_MS    = 5000; // NEXT+PREV hold time for pairing mode
 
   ButtonEvent currentEvent = BTN_NONE;
 
-  // Per-button debounce state
   struct Btn {
-    int  pin;
-    bool raw     = HIGH;  // last raw reading
-    bool stable  = HIGH;  // debounced state
-    unsigned long changed = 0;  // time of last raw change
-  } btns[3];  // 0=play/pause, 1=next, 2=prev
+    int           pin;
+    unsigned long debounceStart = 0; // when ISR first fired for current press
+    unsigned long lastFired     = 0; // when we last emitted an event for this btn
+  } btns[3]; // 0=play/pause  1=next  2=prev
 
-  // NEXT+PREV combo tracking (uses debounced states)
+  // Combo state (uses digitalRead, not ISR — 5 s hold, timing is not critical)
   bool          comboActive = false;
   bool          comboFired  = false;
   unsigned long comboStart  = 0;

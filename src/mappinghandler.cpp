@@ -53,6 +53,15 @@ String MappingHandler::getPath(const String& cardID) {
   return "";
 }
 
+bool MappingHandler::isKnown(const String& cardID) {
+  String id = cardID;
+  id.toUpperCase();
+  for (int i = 0; i < count; i++) {
+    if (cardIDs[i] == id) return true;
+  }
+  return false;
+}
+
 bool MappingHandler::addMapping(const String& cardID, const String& path) {
   String id = cardID;
   id.toUpperCase();

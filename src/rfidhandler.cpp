@@ -66,6 +66,15 @@ void RFIDHandler::loop() {
   unsigned long now = millis();
   if (now - lastCheck >= CHECK_INTERVAL) {
     lastCheck = now;
+
+    // Watchdog: SPI returns 0x00 or 0xFF when MFRC522 is stuck — re-init and skip this cycle
+    byte v = mfrc522.PCD_ReadRegister(MFRC522::VersionReg);
+    if (v == 0x00 || v == 0xFF) {
+      Serial.println("RFID: SPI fault, re-init");
+      mfrc522.PCD_Init();
+      return;
+    }
+
     checkCard();
   }
 }

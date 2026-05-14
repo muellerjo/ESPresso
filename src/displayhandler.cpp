@@ -1,6 +1,8 @@
 #include "displayhandler.h"
 #include "audiohandler.h"
+#include "radiohandler.h"
 #include "pairinghandler.h"
+#include "wifihandler.h"
 #include "config.h"
 #include <U8g2lib.h>
 #include <Wire.h>
@@ -13,6 +15,11 @@ U8G2_SH1106_128X64_NONAME_F_HW_I2C u8g2(U8G2_R0, U8X8_PIN_NONE);
 static const int ICON_W      = 12;  // status icon width
 static const int ICON_X      = 0;
 static const int ICON_Y      = 1;   // top of icon
+static const int WIFI_W      = 10;  // WiFi icon width (3 bars: 2+1+2+1+2 = 8, +2 padding)
+static const int BAT_W       = 15;  // battery icon total width (13 body + 2 nub)
+static const int BAT_X       = 128 - BAT_W;          // right-aligned
+static const int WIFI_X      = BAT_X - 2 - WIFI_W;   // just left of battery
+static const int BAT_Y       = 2;
 static const int NAME_X      = ICON_W + 3;
 static const int NAME_Y      = 12;  // baseline row1 (font 7x13B)
 static const int SEP_Y       = 14;
@@ -31,11 +38,26 @@ static const unsigned long SCROLL_PAUSE_MS = 2000;
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 static void displayTaskFn(void*) {
+  bool sleeping = false;
   for (;;) {
-    if (pairing.isActive()) {
-      display.drawPairingScreen();
-    } else {
-      display.drawScreen();
+    bool timedOut = display.isTimedOut();
+    if (audio.isPlaying() && audio.isRadioMode()) timedOut = false;
+    if (radio.isConnecting()) timedOut = false; // keep display on while connecting
+
+    if (timedOut && !sleeping) {
+      u8g2.setPowerSave(1);
+      sleeping = true;
+    } else if (!timedOut && sleeping) {
+      u8g2.setPowerSave(0);
+      sleeping = false;
+    }
+
+    if (!sleeping) {
+      if (pairing.isActive()) {
+        display.drawPairingScreen();
+      } else {
+        display.drawScreen();
+      }
     }
     vTaskDelay(pdMS_TO_TICKS(300));
   }
@@ -46,9 +68,14 @@ bool DisplayHandler::begin() {
   Wire.setClock(400000);
   Wire.begin(DISPLAY_SDA, DISPLAY_SCL);
   u8g2.begin();
+  lastActivityMs = millis();  // keep display on during boot
   showText("Starting...");
   Serial.println("OK");
   return true;
+}
+
+void DisplayHandler::notifyActivity() {
+  lastActivityMs = millis();
 }
 
 void DisplayHandler::startTask() {
@@ -93,6 +120,57 @@ void DisplayHandler::tickScroll(int textPx, int areaPx, int &offset,
   }
 }
 
+// ── Battery ───────────────────────────────────────────────────────────────────
+
+static int readBatteryPercent() {
+  // 11dB attenuation: ADC input range 0..3.3 V (divider output: 1.5 V at 3.0 V bat, 2.1 V at 4.2 V)
+  analogSetPinAttenuation(BATTERY_PIN, ADC_11db);
+  long sum = 0;
+  for (int i = 0; i < 8; i++) sum += analogReadMilliVolts(BATTERY_PIN);
+  float v = (sum / 8.0f / 1000.0f) * VOLTAGE_DIVIDER;  // calibrated mV → actual battery V
+
+  // Li-Ion discharge curve — linear between measured breakpoints
+  static const float vt[] = {2.50f, 2.88f, 3.08f, 3.32f, 3.46f, 3.60f, 3.72f, 3.84f, 3.98f, 4.06f, 4.20f};
+  static const int   pt[] = {    0,    10,    20,    30,    40,    50,    60,    70,    80,    90,   100};
+  static const int   n    = sizeof(pt) / sizeof(pt[0]);
+
+  if (v <= vt[0])    return 0;
+  if (v >= vt[n-1])  return 100;
+  for (int i = 1; i < n; i++) {
+    if (v <= vt[i]) {
+      float frac = (v - vt[i-1]) / (vt[i] - vt[i-1]);
+      return pt[i-1] + (int)(frac * (pt[i] - pt[i-1]));
+    }
+  }
+  return 100;
+}
+
+void DisplayHandler::drawBatteryIcon(int x, int y, int pct) {
+  u8g2.drawRFrame(x, y, 13, 8, 1);        // body outline
+  u8g2.drawBox(x + 13, y + 2, 2, 4);      // nub
+  int fill = (int)(11.0f * pct / 100.0f);
+  if (fill > 0) u8g2.drawBox(x + 1, y + 1, fill, 6);
+}
+
+void DisplayHandler::drawWiFiIcon(int x, int y, int bars) {
+  // Three vertical signal bars of increasing height, bottom-aligned.
+  // bars=-1: all hollow (WiFi inactive/SD mode)
+  // bars=0 : all hollow (connecting / no signal)
+  // bars=1-3: first N bars filled, rest hollow
+  struct Bar { int dx, h; };
+  static const Bar b[3] = {{0, 3}, {3, 6}, {6, 9}};
+  for (int i = 0; i < 3; i++) {
+    int bx = x + b[i].dx;
+    int bh = b[i].h;
+    int by = y + 9 - bh;  // bottom-aligned within 9px height
+    if (i < bars) {
+      u8g2.drawBox(bx, by, 2, bh);    // filled
+    } else {
+      u8g2.drawFrame(bx, by, 2, bh);  // hollow
+    }
+  }
+}
+
 void DisplayHandler::drawProgressBar(int x, int y, int w, int h, float progress) {
   u8g2.drawRFrame(x, y, w, h, 3);
   int fill = (int)((w - 6) * constrain(progress, 0.0f, 1.0f));
@@ -120,13 +198,12 @@ void DisplayHandler::drawStatusIcon(int x, int y, bool playing, bool paused) {
 // ── Main draw ─────────────────────────────────────────────────────────────────
 
 void DisplayHandler::drawScreen() {
+  bool    isConnecting = radio.isConnecting();
+  bool    isRadio  = audio.isRadioMode();
   bool    playing  = audio.isPlaying();
   bool    paused   = audio.isPaused();
-  int     track    = audio.getCurrentTrack();
-  int     total    = audio.getTotalTracks();
-  float   tProg    = audio.getTrackProgress();
-  float   plProg   = audio.getPlaylistProgress();
-  String  plName   = audio.getPlaylistName();
+  // During connecting, show the pending station name in the top row
+  String  plName   = isConnecting ? String(radio.getConnectingName()) : audio.getPlaylistName();
   String  trName   = audio.getTrackName();
 
   // Reset scroll offsets when content changes
@@ -137,52 +214,92 @@ void DisplayHandler::drawScreen() {
     scrollTR = 0; scrollTRPaused = false; lastTrackName = trName;
   }
 
+  int batPct   = readBatteryPercent();
+  int wifiBars = wifiConn.getRSSIBars();
+
   u8g2.clearBuffer();
 
-  // ── Row 1: status icon + playlist name ─────────────────────────────────────
+  // ── Row 1: status icon + name + wifi + battery (same for both modes) ───────
   drawStatusIcon(ICON_X, ICON_Y, playing, paused);
+  drawWiFiIcon(WIFI_X, BAT_Y, wifiBars);
+  drawBatteryIcon(BAT_X, BAT_Y, batPct);
 
   u8g2.setFont(u8g2_font_7x13B_tf);
-  int nameAreaW = 128 - NAME_X;
-  int namePx    = u8g2.getStrWidth(plName.c_str());
+  int nameAreaW = WIFI_X - NAME_X - 2;
+  int namePx    = u8g2.getUTF8Width(plName.c_str());
   tickScroll(namePx, nameAreaW, scrollPL, scrollPLTime, scrollPLPaused, scrollPLPauseStart);
-  u8g2.setClipWindow(NAME_X, 0, 127, SEP_Y - 1);
-  u8g2.drawStr(NAME_X - scrollPL, NAME_Y, plName.length() > 0 ? plName.c_str() : "ESPresso");
+  u8g2.setClipWindow(NAME_X, 0, WIFI_X - 3, SEP_Y - 1);
+  u8g2.drawUTF8(NAME_X - scrollPL, NAME_Y, plName.length() > 0 ? plName.c_str() : "ESPresso");
   u8g2.setMaxClipWindow();
 
   // ── Separator ──────────────────────────────────────────────────────────────
   u8g2.drawHLine(0, SEP_Y, 128);
 
-  // ── Row 2: track name (scrolling) ──────────────────────────────────────────
-  u8g2.setFont(u8g2_font_6x10_tf);
-  int trAreaW = 128;
-  int trPx    = u8g2.getUTF8Width(trName.c_str());
-  tickScroll(trPx, trAreaW, scrollTR, scrollTRTime, scrollTRPaused, scrollTRPauseStart);
-  u8g2.setClipWindow(0, SEP_Y + 1, 127, TRACK_Y + 1);
-  u8g2.drawUTF8(-scrollTR, TRACK_Y, trName.length() > 0 ? trName.c_str() : "Karte einlegen");
-  u8g2.setMaxClipWindow();
+  if (isConnecting) {
+    // ── Connecting: animated dots + WiFi bars already shown in top row ────────
+    u8g2.setFont(u8g2_font_7x13B_tf);
+    static const char* const dots[] = {"Verbinde", "Verbinde.", "Verbinde..", "Verbinde..."};
+    uint8_t phase = (millis() / 400) % 4;
+    int cw = u8g2.getStrWidth(dots[phase]);
+    u8g2.drawStr((128 - cw) / 2, 40, dots[phase]);
 
-  // ── Track progress bar ─────────────────────────────────────────────────────
-  if (total > 0) {
-    drawProgressBar(0, BAR1_Y, BAR_W, BAR1_H, tProg);
-  } else {
-    u8g2.drawRFrame(0, BAR1_Y, BAR_W, BAR1_H, 3);
-  }
+  } else if (isRadio) {
+    // ── Radio mode: large scrolling song title + blinking LIVE dot ───────────
 
-  // ── "Track X / Y" label ────────────────────────────────────────────────────
-  if (total > 0) {
-    char label[16];
-    snprintf(label, sizeof(label), "%d / %d", track, total);
+    // Song title in the bold font — same size as the station name row for
+    // visual weight. Clip to the area above the LIVE indicator.
+    u8g2.setFont(u8g2_font_7x13B_tf);
+    int trPx = u8g2.getUTF8Width(trName.c_str());
+    tickScroll(trPx, 128, scrollTR, scrollTRTime, scrollTRPaused, scrollTRPauseStart);
+    u8g2.setClipWindow(0, SEP_Y + 1, 127, 47);
+    u8g2.drawUTF8(-scrollTR, 34,
+                  trName.length() > 0 ? trName.c_str() : "Verbinde...");
+    u8g2.setMaxClipWindow();
+
+    // Blinking live indicator — disc blinks at ~1 Hz, "LIVE" text is static
     u8g2.setFont(u8g2_font_5x7_tf);
-    int lw = u8g2.getStrWidth(label);
-    u8g2.drawStr(128 - lw, BAR_LABEL_Y, label);
-  }
+    int liveW  = u8g2.getStrWidth("LIVE");
+    int totalW = 9 + liveW;          // disc(6px) + gap(3px) + text
+    int lx     = (128 - totalW) / 2;
+    if ((millis() / 500) % 2 == 0) { // blink every 500 ms
+      u8g2.drawDisc(lx + 3, 57, 3);
+    }
+    u8g2.drawStr(lx + 9, 62, "LIVE");
 
-  // ── Playlist progress bar ──────────────────────────────────────────────────
-  if (total > 0) {
-    drawProgressBar(0, BAR2_Y, BAR_W, BAR2_H, plProg);
   } else {
-    u8g2.drawRFrame(0, BAR2_Y, BAR_W, BAR2_H, 3);
+    // ── SD card mode: track name + dual progress bars ────────────────────────
+    int   track  = audio.getCurrentTrack();
+    int   total  = audio.getTotalTracks();
+    float tProg  = audio.getTrackProgress();
+    float plProg = audio.getPlaylistProgress();
+
+    u8g2.setFont(u8g2_font_6x10_tf);
+    int trPx = u8g2.getUTF8Width(trName.c_str());
+    tickScroll(trPx, 128, scrollTR, scrollTRTime, scrollTRPaused, scrollTRPauseStart);
+    u8g2.setClipWindow(0, SEP_Y + 1, 127, TRACK_Y + 1);
+    u8g2.drawUTF8(-scrollTR, TRACK_Y,
+                  trName.length() > 0 ? trName.c_str() : "Karte einlegen");
+    u8g2.setMaxClipWindow();
+
+    if (total > 0) {
+      drawProgressBar(0, BAR1_Y, BAR_W, BAR1_H, tProg);
+    } else {
+      u8g2.drawRFrame(0, BAR1_Y, BAR_W, BAR1_H, 3);
+    }
+
+    if (total > 0) {
+      char label[16];
+      snprintf(label, sizeof(label), "%d / %d", track, total);
+      u8g2.setFont(u8g2_font_5x7_tf);
+      int lw = u8g2.getStrWidth(label);
+      u8g2.drawStr(128 - lw, BAR_LABEL_Y, label);
+    }
+
+    if (total > 0) {
+      drawProgressBar(0, BAR2_Y, BAR_W, BAR2_H, plProg);
+    } else {
+      u8g2.drawRFrame(0, BAR2_Y, BAR_W, BAR2_H, 3);
+    }
   }
 
   u8g2.sendBuffer();
@@ -225,11 +342,11 @@ void DisplayHandler::drawPairingScreen() {
     // Right-truncate if too wide: show last chars
     if (cpW > 128) {
       int skip = 0;
-      while (u8g2.getStrWidth(cp + skip) > 122) skip++;
+      while (u8g2.getUTF8Width(cp + skip) > 122) skip++;
       u8g2.drawStr(0, 22, "...");
-      u8g2.drawStr(18, 22, cp + skip);
+      u8g2.drawUTF8(18, 22, cp + skip);
     } else {
-      u8g2.drawStr(0, 22, cp);
+      u8g2.drawUTF8(0, 22, cp);
     }
     u8g2.drawHLine(0, 24, 128);
 
@@ -265,11 +382,11 @@ void DisplayHandler::drawPairingScreen() {
         u8g2.drawBox(0, yTop, 128, ROW_H);
         u8g2.setDrawColor(0);
         u8g2.setFont(u8g2_font_6x10_tf);
-        u8g2.drawStr(2, yTxt, label);
+        u8g2.drawUTF8(2, yTxt, label);
         u8g2.setDrawColor(1);
       } else {
         u8g2.setFont(u8g2_font_6x10_tf);
-        u8g2.drawStr(2, yTxt, label);
+        u8g2.drawUTF8(2, yTxt, label);
       }
     }
 

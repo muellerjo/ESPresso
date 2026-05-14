@@ -16,6 +16,32 @@ static EncodedAudioStream outWav(&volume, &wavDecoder);
 static StreamCopy copier;
 static File audioFile;
 
+static TaskHandle_t    s_radioTask     = nullptr;
+static volatile bool   s_radioTaskStop = false;
+
+static void radioLoopTask(void*) {
+  while (!s_radioTaskStop) {
+    if (audio.isPlaying()) {
+      copier.copy();
+    } else {
+      vTaskDelay(pdMS_TO_TICKS(20));
+    }
+  }
+  s_radioTask = nullptr;
+  vTaskDelete(nullptr);
+}
+
+// Signal the radio task to exit and wait for it to finish its current
+// copier.copy() call before returning, so the I2S driver is in a clean state.
+static void killRadioTask() {
+  if (!s_radioTask) return;
+  s_radioTaskStop = true;
+  unsigned long t = millis();
+  while (s_radioTask && millis() - t < 2000) vTaskDelay(pdMS_TO_TICKS(5));
+  if (s_radioTask) { vTaskDelete(s_radioTask); s_radioTask = nullptr; } // safety fallback
+  s_radioTaskStop = false;
+}
+
 bool AudioHandler::begin() {
   Serial.print("Audio init... ");
 
@@ -23,6 +49,8 @@ bool AudioHandler::begin() {
   config.pin_bck = I2S_BCLK;
   config.pin_ws = I2S_LRC;
   config.pin_data = I2S_DOUT;
+  config.buffer_size = 512;
+  config.buffer_count = 16;
   i2s.begin(config);
 
   volume.begin(config);
@@ -156,13 +184,13 @@ static String readID3Title(File& f) {
 }
 
 bool AudioHandler::playTrack(int index) {
-  if (index < 0 || index >= trackCount) {
-    return false;
-  }
-  
-  if (audioFile) {
-    audioFile.close();
-  }
+  if (index < 0 || index >= trackCount) return false;
+
+  killRadioTask();
+  radioMode = false;
+  playing   = false; // safe default: any early return leaves audio stopped
+
+  if (audioFile) audioFile.close();
   
   currentTrack = index;
   const char* path = playlist[currentTrack].c_str();
@@ -192,6 +220,7 @@ bool AudioHandler::playTrack(int index) {
   if (isWavFile) {
     copier.begin(outWav, audioFile);
   } else {
+    mp3Decoder.begin(); // reinit only the decoder, not the I2S chain
     copier.begin(outMp3, audioFile);
   }
 
@@ -201,12 +230,34 @@ bool AudioHandler::playTrack(int index) {
   return true;
 }
 
-void AudioHandler::stop() {
-  if (audioFile) {
-    audioFile.close();
-  }
-  playing = false;
+void AudioHandler::beginRadioStream(Stream& src, const String& stationName) {
+  killRadioTask();
+  if (audioFile) audioFile.close();
+  mp3Decoder.begin(); // reinit only the Helix decoder, not the I2S chain
+  radioMode = true;
+  radioTitle = "";
+  currentTrackName = stationName;
+  currentFolder = "";
+  trackCount = 0;
+  copier.begin(outMp3, src);
+  playing = true;
   paused = false;
+  xTaskCreatePinnedToCore(radioLoopTask, "radio", 8192, nullptr, 5, &s_radioTask, 0);
+}
+
+void AudioHandler::freeDecoderHeap() {
+  mp3Decoder.end(); // releases ~29 KB Helix context — call before WiFi/SSL to ease heap pressure
+}
+
+void AudioHandler::setRadioMode(bool r) { radioMode = r; }
+void AudioHandler::setRadioTitle(const String& t) { radioTitle = t; }
+
+void AudioHandler::stop() {
+  killRadioTask();
+  if (audioFile) audioFile.close();
+  radioMode = false;
+  playing = false;
+  paused  = false;
   Serial.println("Gestoppt");
 }
 
@@ -252,10 +303,9 @@ void AudioHandler::previous() {
 }
 
 void AudioHandler::loop() {
-  if (playing && !paused) {
+  if (playing && !paused && !radioMode) {
     if (!copier.copy()) {
       audioFile.close();
-      
       if (currentTrack < trackCount - 1) {
         playTrack(currentTrack + 1);
       } else {
@@ -305,6 +355,7 @@ float AudioHandler::getPlaylistProgress() {
 }
 
 String AudioHandler::getPlaylistName() {
+  if (radioMode) return currentTrackName;
   if (currentFolder.length() == 0) return "";
   String p = currentFolder;
   if (p.endsWith("/")) p = p.substring(0, p.length() - 1);
@@ -313,5 +364,6 @@ String AudioHandler::getPlaylistName() {
 }
 
 String AudioHandler::getTrackName() {
+  if (radioMode && radioTitle.length() > 0) return radioTitle;
   return currentTrackName;
 }

@@ -7,6 +7,7 @@ class MappingHandler {
 public:
   bool begin();
   String getPath(const String& cardID);
+  bool isKnown(const String& cardID);   // true if card is in the list (even with empty path)
   bool addMapping(const String& cardID, const String& path);
   void printAll();
 

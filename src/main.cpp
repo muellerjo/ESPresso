@@ -6,6 +6,8 @@
 #include "buttonhandler.h"
 #include "displayhandler.h"
 #include "pairinghandler.h"
+#include "wifihandler.h"
+#include "radiohandler.h"
 
 void setup() {
   Serial.begin(115200);
@@ -28,12 +30,15 @@ void setup() {
 
 void loop() {
   audio.loop();
+  radio.loop();
   rfid.loop();
   buttons.loop();
   display.loop();
   pairing.loop();
 
   ButtonEvent evt = buttons.getEvent();
+
+  if (evt != BTN_NONE) display.notifyActivity();
 
   // Hidden gem: NEXT + PREV held 5 s → enter pairing mode
   if (evt == BTN_PAIRING_ENTER && !pairing.isActive()) {
@@ -62,11 +67,25 @@ void loop() {
 
   String cardID = rfid.getCardID();
   if (cardID.length() > 0) {
+    display.notifyActivity();
     String path = mapping.getPath(cardID);
     if (path.length() > 0) {
-      audio.playFolder(path.c_str());
+      if (path.startsWith("http")) {
+        radio.play(path.c_str());
+      } else {
+        radio.stop();           // tears down ICYStream, radio task, and any in-progress connect
+        // Do NOT call wifiConn.disconnect() here — if a radio connect was in-progress,
+        // force-killing the connect task leaves a pending lwIP DNS callback;
+        // WiFi.mode(WIFI_OFF) deadlocks in that state.
+        audio.playFolder(path.c_str());
+      }
     } else {
-      pairing.enterWithCard(cardID);  // unknown card → ask parent
+      // No path assigned — save ID first (so it's in the file even if pairing is cancelled)
+      if (!mapping.isKnown(cardID)) {
+        mapping.addMapping(cardID, "");
+        Serial.printf("Neue Karte gespeichert: %s\n", cardID.c_str());
+      }
+      pairing.enterWithCard(cardID);  // ask parent to assign a folder
     }
   }
 }

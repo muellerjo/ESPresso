@@ -12,8 +12,13 @@ public:
   void showCard(const char* cardID);
   void drawScreen();        // normal playback screen (core 0 task)
   void drawPairingScreen(); // pairing mode screen   (core 0 task)
+  void notifyActivity();    // call on any user input to reset sleep timer
+  bool isTimedOut() const { return (millis() - lastActivityMs) >= DISPLAY_TIMEOUT_MS; }
 
 private:
+  static const unsigned long DISPLAY_TIMEOUT_MS = 5000;
+  volatile unsigned long lastActivityMs = 0;
+
   // Cached names for scroll-reset detection (written+read only in display task)
   String lastPlaylistName = "";
   String lastTrackName    = "";
@@ -32,6 +37,8 @@ private:
 
   void drawProgressBar(int x, int y, int w, int h, float progress);
   void drawStatusIcon(int x, int y, bool playing, bool paused);
+  void drawBatteryIcon(int x, int y, int pct);
+  void drawWiFiIcon(int x, int y, int bars); // -1=inactive, 0=no signal, 1-3=strength
   void tickScroll(int textPx, int areaPx, int &offset,
                   unsigned long &lastTime, bool &paused,
                   unsigned long &pauseStart);

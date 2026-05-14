@@ -9,7 +9,11 @@ public:
   bool begin();
   bool play(const char* path);
   bool playFolder(const char* folder);
+  void beginRadioStream(Stream& src, const String& stationName);
+  void setRadioMode(bool r);
+  void setRadioTitle(const String& title);
   void stop();
+  void freeDecoderHeap(); // frees MP3 decoder heap — call before WiFi/SSL connect
   void pause();
   void resume();
   void togglePause();
@@ -20,6 +24,7 @@ public:
   float getVolume();
   bool isPlaying();
   bool isPaused();
+  bool isRadioMode() const { return radioMode; }
   int getCurrentTrack();
   int getTotalTracks();
   float getTrackProgress();
@@ -32,6 +37,8 @@ private:
   bool paused = false;
   float currentVolume = 0.6;
   bool isWavFile = false;
+  bool radioMode = false;
+  String radioTitle = "";
   String currentFolder = "";
   String currentTrackName = "";
 
