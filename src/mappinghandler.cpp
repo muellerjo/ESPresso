@@ -54,28 +54,35 @@ String MappingHandler::getPath(const String& cardID) {
 }
 
 bool MappingHandler::addMapping(const String& cardID, const String& path) {
-  if (count >= MAX_MAPPINGS) return false;
-
   String id = cardID;
   id.toUpperCase();
 
-  // Update existing entry if card already mapped
+  // Update in-memory: overwrite existing entry or append new one
+  bool found = false;
   for (int i = 0; i < count; i++) {
     if (cardIDs[i] == id) {
       paths[i] = path;
-      goto save;
+      found = true;
+      break;
     }
   }
-  cardIDs[count] = id;
-  paths[count]   = path;
-  count++;
+  if (!found) {
+    if (count >= MAX_MAPPINGS) return false;
+    cardIDs[count] = id;
+    paths[count]   = path;
+    count++;
+  }
 
-save:
-  File file = SD.open("/mapping.txt", FILE_APPEND);
+  // Rewrite entire file — FILE_APPEND is unreliable on some ESP32 SD
+  // library versions, and overwriting avoids duplicate entries on re-pair.
+  File file = SD.open("/mapping.txt", FILE_WRITE);
   if (!file) { Serial.println("Mapping: Schreiben fehlgeschlagen"); return false; }
-  file.println(id + "=" + path);
+  for (int i = 0; i < count; i++) {
+    file.println(cardIDs[i] + "=" + paths[i]);
+  }
   file.close();
-  Serial.printf("Mapping gespeichert: %s -> %s\n", id.c_str(), path.c_str());
+  Serial.printf("Mapping gespeichert: %s -> %s (%d Eintraege)\n",
+                id.c_str(), path.c_str(), count);
   return true;
 }
 
