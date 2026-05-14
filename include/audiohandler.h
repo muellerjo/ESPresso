@@ -22,18 +22,24 @@ public:
   bool isPaused();
   int getCurrentTrack();
   int getTotalTracks();
+  float getTrackProgress();
+  float getPlaylistProgress();
+  String getPlaylistName();
+  String getTrackName();
 
 private:
   bool playing = false;
   bool paused = false;
   float currentVolume = 0.6;
   bool isWavFile = false;
-  
+  String currentFolder = "";
+  String currentTrackName = "";
+
   static const int MAX_TRACKS = 100;
   String playlist[MAX_TRACKS];
   int trackCount = 0;
   int currentTrack = 0;
-  
+
   bool playTrack(int index);
 };
 

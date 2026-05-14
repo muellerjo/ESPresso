@@ -46,16 +46,17 @@ bool AudioHandler::play(const char* path) {
 
 bool AudioHandler::playFolder(const char* folder) {
   trackCount = sdCard.getAudioFiles(folder, playlist, MAX_TRACKS);
-  
+
   if (trackCount == 0) {
     Serial.printf("Keine Audiodateien in: %s\n", folder);
     return false;
   }
-  
+
   Serial.printf("Playlist: %d Dateien in %s\n", trackCount, folder);
+  currentFolder = String(folder);
   currentTrack = 0;
   paused = false;
-  
+
   return playTrack(0);
 }
 
@@ -70,6 +71,13 @@ bool AudioHandler::playTrack(int index) {
   
   currentTrack = index;
   const char* path = playlist[currentTrack].c_str();
+
+  // Extract filename without path and extension for display
+  String p = String(path);
+  int slash = p.lastIndexOf('/');
+  int dot = p.lastIndexOf('.');
+  if (dot < 0 || dot < slash) dot = p.length();
+  currentTrackName = p.substring(slash + 1, dot);
   
   audioFile = sdCard.openFile(path);
   if (!audioFile) {
@@ -181,4 +189,28 @@ int AudioHandler::getCurrentTrack() {
 
 int AudioHandler::getTotalTracks() {
   return trackCount;
+}
+
+float AudioHandler::getTrackProgress() {
+  if (!playing || !audioFile) return 0.0f;
+  size_t sz = audioFile.size();
+  if (sz == 0) return 0.0f;
+  return (float)audioFile.position() / (float)sz;
+}
+
+float AudioHandler::getPlaylistProgress() {
+  if (trackCount == 0) return 0.0f;
+  return ((float)currentTrack + getTrackProgress()) / (float)trackCount;
+}
+
+String AudioHandler::getPlaylistName() {
+  if (currentFolder.length() == 0) return "";
+  String p = currentFolder;
+  if (p.endsWith("/")) p = p.substring(0, p.length() - 1);
+  int slash = p.lastIndexOf('/');
+  return (slash >= 0) ? p.substring(slash + 1) : p;
+}
+
+String AudioHandler::getTrackName() {
+  return currentTrackName;
 }
