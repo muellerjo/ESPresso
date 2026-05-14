@@ -73,10 +73,12 @@ void loop() {
       if (path.startsWith("http")) {
         radio.play(path.c_str());
       } else {
+        // Only disconnect WiFi if stream was established (not mid-connect):
+        // force-killing the connect task can leave a pending lwIP DNS callback,
+        // and WiFi.mode(WIFI_OFF) deadlocks in that state.
+        bool wasStreaming = radio.isActive() && !radio.isConnecting();
         radio.stop();           // tears down ICYStream, radio task, and any in-progress connect
-        // Do NOT call wifiConn.disconnect() here — if a radio connect was in-progress,
-        // force-killing the connect task leaves a pending lwIP DNS callback;
-        // WiFi.mode(WIFI_OFF) deadlocks in that state.
+        if (wasStreaming) wifiConn.disconnect();
         audio.playFolder(path.c_str());
       }
     } else {

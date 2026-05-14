@@ -15,7 +15,7 @@ U8G2_SH1106_128X64_NONAME_F_HW_I2C u8g2(U8G2_R0, U8X8_PIN_NONE);
 static const int ICON_W      = 12;  // status icon width
 static const int ICON_X      = 0;
 static const int ICON_Y      = 1;   // top of icon
-static const int WIFI_W      = 10;  // WiFi icon width (3 bars: 2+1+2+1+2 = 8, +2 padding)
+static const int WIFI_W      = 10;  // WiFi icon width (9 px icon + 1 px gap)
 static const int BAT_W       = 15;  // battery icon total width (13 body + 2 nub)
 static const int BAT_X       = 128 - BAT_W;          // right-aligned
 static const int WIFI_X      = BAT_X - 2 - WIFI_W;   // just left of battery
@@ -42,7 +42,7 @@ static void displayTaskFn(void*) {
   for (;;) {
     bool timedOut = display.isTimedOut();
     if (audio.isPlaying() && audio.isRadioMode()) timedOut = false;
-    if (radio.isConnecting()) timedOut = false; // keep display on while connecting
+    if (radio.isConnecting()) timedOut = false;
 
     if (timedOut && !sleeping) {
       u8g2.setPowerSave(1);
@@ -59,7 +59,7 @@ static void displayTaskFn(void*) {
         display.drawScreen();
       }
     }
-    vTaskDelay(pdMS_TO_TICKS(300));
+    vTaskDelay(pdMS_TO_TICKS(100));
   }
 }
 
@@ -94,6 +94,13 @@ void DisplayHandler::showText(const char* text) {
 void DisplayHandler::showCard(const char* /*cardID*/) {
   // Card ID is no longer shown; the playlist name takes over once audio starts.
   // Keep stub for main.cpp compatibility.
+}
+
+void DisplayHandler::showError(const char* msg, unsigned long durationMs) {
+  strncpy(errorMsg, msg, sizeof(errorMsg) - 1);
+  errorMsg[sizeof(errorMsg) - 1] = '\0';
+  errorUntilMs = millis() + durationMs;
+  notifyActivity();
 }
 
 void DisplayHandler::tickScroll(int textPx, int areaPx, int &offset,
@@ -153,22 +160,30 @@ void DisplayHandler::drawBatteryIcon(int x, int y, int pct) {
 }
 
 void DisplayHandler::drawWiFiIcon(int x, int y, int bars) {
-  // Three vertical signal bars of increasing height, bottom-aligned.
-  // bars=-1: all hollow (WiFi inactive/SD mode)
-  // bars=0 : all hollow (connecting / no signal)
-  // bars=1-3: first N bars filled, rest hollow
-  struct Bar { int dx, h; };
-  static const Bar b[3] = {{0, 3}, {3, 6}, {6, 9}};
-  for (int i = 0; i < 3; i++) {
-    int bx = x + b[i].dx;
-    int bh = b[i].h;
-    int by = y + 9 - bh;  // bottom-aligned within 9px height
-    if (i < bars) {
-      u8g2.drawBox(bx, by, 2, bh);    // filled
-    } else {
-      u8g2.drawFrame(bx, by, 2, bh);  // hollow
-    }
+  // Concentric arc WiFi symbol, 9×9 px, center at bottom.
+  // bars=-1: WiFi off — arcs with diagonal slash
+  // bars=0 : no signal  — dot only
+  // bars=1-3: dot + that many arcs (inner → outer)
+  int cx = x + 4;
+  int cy = y + 8;  // arc center sits at bottom edge; arcs open upward
+
+  u8g2.setClipWindow(x, y, x + 9, y + 8);
+
+  if (bars == -1) {
+    // Deactivated: show the WiFi outline so the symbol is recognisable,
+    // then cross it out with a diagonal slash.
+    u8g2.drawCircle(cx, cy, 2, U8G2_DRAW_UPPER_LEFT | U8G2_DRAW_UPPER_RIGHT);
+    u8g2.drawCircle(cx, cy, 4, U8G2_DRAW_UPPER_LEFT | U8G2_DRAW_UPPER_RIGHT);
+    u8g2.drawCircle(cx, cy, 6, U8G2_DRAW_UPPER_LEFT | U8G2_DRAW_UPPER_RIGHT);
+    u8g2.drawLine(x, y + 8, x + 9, y);  // slash: bottom-left → top-right
+  } else {
+    u8g2.drawPixel(cx, cy);  // center dot
+    if (bars >= 1) u8g2.drawCircle(cx, cy, 2, U8G2_DRAW_UPPER_LEFT | U8G2_DRAW_UPPER_RIGHT);
+    if (bars >= 2) u8g2.drawCircle(cx, cy, 4, U8G2_DRAW_UPPER_LEFT | U8G2_DRAW_UPPER_RIGHT);
+    if (bars >= 3) u8g2.drawCircle(cx, cy, 6, U8G2_DRAW_UPPER_LEFT | U8G2_DRAW_UPPER_RIGHT);
   }
+
+  u8g2.setMaxClipWindow();
 }
 
 void DisplayHandler::drawProgressBar(int x, int y, int w, int h, float progress) {
@@ -195,9 +210,23 @@ void DisplayHandler::drawStatusIcon(int x, int y, bool playing, bool paused) {
   }
 }
 
+// ── Battery cache (avoids 8 ADC reads on every 100ms frame) ──────────────────
+static int           s_batPct    = -1;
+static unsigned long s_batLastMs = 0;
+
 // ── Main draw ─────────────────────────────────────────────────────────────────
 
 void DisplayHandler::drawScreen() {
+  // Error overlay: show full-screen error message for the requested duration
+  if (millis() < errorUntilMs) {
+    u8g2.clearBuffer();
+    u8g2.setFont(u8g2_font_7x13B_tf);
+    int ew = u8g2.getUTF8Width(errorMsg);
+    u8g2.drawUTF8((128 - ew) / 2, 38, errorMsg);
+    u8g2.sendBuffer();
+    return;
+  }
+
   bool    isConnecting = radio.isConnecting();
   bool    isRadio  = audio.isRadioMode();
   bool    playing  = audio.isPlaying();
@@ -214,7 +243,12 @@ void DisplayHandler::drawScreen() {
     scrollTR = 0; scrollTRPaused = false; lastTrackName = trName;
   }
 
-  int batPct   = readBatteryPercent();
+  unsigned long now = millis();
+  if (s_batPct < 0 || now - s_batLastMs >= 10000) {
+    s_batPct    = readBatteryPercent();
+    s_batLastMs = now;
+  }
+  int batPct   = s_batPct;
   int wifiBars = wifiConn.getRSSIBars();
 
   u8g2.clearBuffer();

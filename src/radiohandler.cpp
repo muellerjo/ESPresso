@@ -1,6 +1,7 @@
 #include "radiohandler.h"
 #include "audiohandler.h"
 #include "wifihandler.h"
+#include "displayhandler.h"
 #include "AudioTools.h"
 #include "AudioTools/Communication/HTTP/ICYStream.h"
 
@@ -32,7 +33,7 @@ static void icyCallback(audio_tools::MetaDataType type, const char* str, int len
 
 static void connectTask(void*) {
   if (!urlStream) {
-    urlStream = new audio_tools::ICYStream(8192);
+    urlStream = new audio_tools::ICYStream(4096); // 4 KB read buffer — sufficient for radio streams
   } else {
     urlStream->end();
   }
@@ -97,13 +98,20 @@ bool RadioHandler::play(const char* urlWithName) {
   }
 
   // Different URL while connecting (or idle) — cancel previous and restart.
+  // killConnTask first: stops any in-flight urlStream->end(), then audio.stop()
+  // kills the play task (reader). Order matters — reader must stop after owner.
   killConnTask();
-
   audio.stop();            // kill radio playback task — no concurrent urlStream access
   audio.freeDecoderHeap(); // free ~29 KB Helix heap before HTTP(S) connect
 
+  // Set name/state early so display shows "Verbinde..." during the WiFi phase too
+  strncpy(s_connUrl,  url.c_str(),  sizeof(s_connUrl)  - 1); s_connUrl[sizeof(s_connUrl)  - 1] = '\0';
+  strncpy(s_connName, name.c_str(), sizeof(s_connName) - 1); s_connName[sizeof(s_connName) - 1] = '\0';
+  s_connState = CS_CONNECTING;
+
   if (!wifiConn.isConnected()) {
     if (!wifiConn.connect()) {
+      s_connState = CS_FAILED; // radio.loop() will transition to IDLE and show error
       s_failedAt = millis();
       strncpy(s_failedUrl, url.c_str(), sizeof(s_failedUrl) - 1);
       s_failedUrl[sizeof(s_failedUrl) - 1] = '\0';
@@ -112,9 +120,6 @@ bool RadioHandler::play(const char* urlWithName) {
     }
   }
 
-  strncpy(s_connUrl,  url.c_str(),  sizeof(s_connUrl)  - 1); s_connUrl[sizeof(s_connUrl)  - 1] = '\0';
-  strncpy(s_connName, name.c_str(), sizeof(s_connName) - 1); s_connName[sizeof(s_connName) - 1] = '\0';
-  s_connState = CS_CONNECTING;
   // 16 KB stack: SSL handshake (mbedTLS) needs more than the radio play task
   xTaskCreatePinnedToCore(connectTask, "radioconn", 16384, nullptr, 3, &s_connTask, 0);
   Serial.printf("Radio: verbinde %s\n", s_connName);
@@ -132,6 +137,7 @@ void RadioHandler::loop() {
   } else if (s_connState == CS_FAILED) {
     s_connState = CS_IDLE;
     active = false;
+    display.showError("Radio Fehler", 3000);
   }
 }
 

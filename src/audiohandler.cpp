@@ -22,7 +22,7 @@ static volatile bool   s_radioTaskStop = false;
 static void radioLoopTask(void*) {
   while (!s_radioTaskStop) {
     if (audio.isPlaying()) {
-      copier.copy();
+      if (!copier.copy()) vTaskDelay(pdMS_TO_TICKS(1)); // yield when buffer empty — prevents Core 0 starvation
     } else {
       vTaskDelay(pdMS_TO_TICKS(20));
     }
