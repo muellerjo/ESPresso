@@ -9,6 +9,7 @@ public:
   void loop();
   void showText(const char* text);
   void showCard(const char* cardID);
+  void drawScreen();  // called from FreeRTOS task on core 0
 
 private:
   // Cached names for scroll-reset detection (written+read only in display task)
@@ -16,18 +17,17 @@ private:
   String lastTrackName    = "";
 
   // Pixel-scroll state for playlist name (row 1)
-  int   scrollPL       = 0;   // current pixel offset
+  int   scrollPL            = 0;
   unsigned long scrollPLTime = 0;
-  bool  scrollPLPaused = false;
+  bool  scrollPLPaused       = false;
   unsigned long scrollPLPauseStart = 0;
 
   // Pixel-scroll state for track name (row 2)
-  int   scrollTR       = 0;
+  int   scrollTR            = 0;
   unsigned long scrollTRTime = 0;
-  bool  scrollTRPaused = false;
+  bool  scrollTRPaused       = false;
   unsigned long scrollTRPauseStart = 0;
 
-  void drawScreen();
   void drawProgressBar(int x, int y, int w, int h, float progress);
   void drawStatusIcon(int x, int y, bool playing, bool paused);
   void tickScroll(int textPx, int areaPx, int &offset,
