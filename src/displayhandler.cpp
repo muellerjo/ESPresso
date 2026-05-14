@@ -59,9 +59,13 @@ void DisplayHandler::tickScroll(int textPx, int areaPx, int &offset,
     if (now - pauseStart >= SCROLL_PAUSE_MS) { paused = false; offset = 0; }
     return;
   }
-  if (now - lastTime >= SCROLL_INTERVAL) {
-    lastTime = now;
-    offset++;
+  // Advance by however many intervals elapsed — keeps apparent speed constant
+  // regardless of how often drawScreen() is called.
+  unsigned long elapsed = now - lastTime;
+  if (elapsed >= SCROLL_INTERVAL) {
+    int steps = (int)(elapsed / SCROLL_INTERVAL);
+    lastTime += (unsigned long)steps * SCROLL_INTERVAL;
+    offset += steps;
     if (offset >= textPx - areaPx) {
       offset = textPx - areaPx;
       paused = true;
@@ -180,8 +184,10 @@ void DisplayHandler::loop() {
   bool stateChanged   = (playing != lastPlaying || paused != lastPaused || track != lastTrack);
   bool progressMoved  = (fabs(tProg  - lastTrackProgress)    > 0.005f ||
                           fabs(plProg - lastPlaylistProgress) > 0.005f);
-  // Update frequently when active so scrolling is smooth and bars move
-  unsigned long interval = (playing || paused) ? 60u : 500u;
+  // 250 ms when active: sendBuffer() blocks ~20 ms over I2C, so 60 ms was
+  // eating 33 % of CPU and starving the audio copier. Scroll speed is kept
+  // constant by tickScroll advancing proportionally to elapsed time.
+  unsigned long interval = (playing || paused) ? 250u : 500u;
   bool timeForUpdate = (now - lastUpdate >= interval);
 
   if (!stateChanged && !progressMoved && !timeForUpdate) return;
