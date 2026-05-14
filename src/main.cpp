@@ -14,11 +14,13 @@ void setup() {
 
   display.begin();
 
-  if (!sdCard.begin()) while(1);
+  if (!sdCard.begin()) { display.showText("SD Fehler!"); while(1); }
   if (!mapping.begin()) Serial.println("Kein Mapping");
-  if (!audio.begin()) while(1);
+  if (!audio.begin())  { display.showText("Audio Fehler!"); while(1); }
   if (!rfid.begin()) Serial.println("Kein RFID");
   buttons.begin();
+
+  display.startTask();  // start after all hw ready — avoids stale screen on init failure
 
   audio.setVolume(0.6);
   audio.play("/system/mixkit-retro-game-notification-212.wav");

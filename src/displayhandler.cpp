@@ -43,14 +43,18 @@ static void displayTaskFn(void*) {
 
 bool DisplayHandler::begin() {
   Serial.print("Display init... ");
-  Wire.setClock(400000);  // 400 kHz fast-mode: sendBuffer ~23 ms instead of ~95 ms
+  Wire.setClock(400000);
   Wire.begin(DISPLAY_SDA, DISPLAY_SCL);
   u8g2.begin();
   showText("Starting...");
-  // Pin display to core 0 so I2C blocking never starves the audio copier on core 1
-  xTaskCreatePinnedToCore(displayTaskFn, "display", 4096, NULL, 1, NULL, 0);
   Serial.println("OK");
   return true;
+}
+
+void DisplayHandler::startTask() {
+  // Called after all hardware is ready so the task never shows stale state
+  // during setup or a misleading idle screen when init failed.
+  xTaskCreatePinnedToCore(displayTaskFn, "display", 4096, NULL, 1, NULL, 0);
 }
 
 void DisplayHandler::showText(const char* text) {
@@ -152,10 +156,10 @@ void DisplayHandler::drawScreen() {
   // ── Row 2: track name (scrolling) ──────────────────────────────────────────
   u8g2.setFont(u8g2_font_6x10_tf);
   int trAreaW = 128;
-  int trPx    = u8g2.getStrWidth(trName.c_str());
+  int trPx    = u8g2.getUTF8Width(trName.c_str());
   tickScroll(trPx, trAreaW, scrollTR, scrollTRTime, scrollTRPaused, scrollTRPauseStart);
   u8g2.setClipWindow(0, SEP_Y + 1, 127, TRACK_Y + 1);
-  u8g2.drawStr(-scrollTR, TRACK_Y, trName.length() > 0 ? trName.c_str() : "Karte einlegen");
+  u8g2.drawUTF8(-scrollTR, TRACK_Y, trName.length() > 0 ? trName.c_str() : "Karte einlegen");
   u8g2.setMaxClipWindow();
 
   // ── Track progress bar ─────────────────────────────────────────────────────

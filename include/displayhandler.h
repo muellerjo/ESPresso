@@ -6,6 +6,7 @@
 class DisplayHandler {
 public:
   bool begin();
+  void startTask();         // call after all hardware is ready
   void loop();
   void showText(const char* text);
   void showCard(const char* cardID);
