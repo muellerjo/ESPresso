@@ -18,12 +18,22 @@ static File audioFile;
 
 static TaskHandle_t    s_radioTask     = nullptr;
 static volatile bool   s_radioTaskStop = false;
+static volatile bool   s_radioStreamDrop = false;
 
 static void radioLoopTask(void*) {
+  unsigned long noDataSince = 0;
   while (!s_radioTaskStop) {
     if (audio.isPlaying()) {
-      if (!copier.copy()) vTaskDelay(pdMS_TO_TICKS(1)); // yield when buffer empty — prevents Core 0 starvation
+      if (copier.copy()) {
+        noDataSince = 0;
+      } else {
+        vTaskDelay(pdMS_TO_TICKS(1));
+        if (noDataSince == 0) noDataSince = millis();
+        else if (!s_radioStreamDrop && millis() - noDataSince > 5000)
+          s_radioStreamDrop = true;
+      }
     } else {
+      noDataSince = 0;
       vTaskDelay(pdMS_TO_TICKS(20));
     }
   }
@@ -45,15 +55,15 @@ static void killRadioTask() {
 bool AudioHandler::begin() {
   Serial.print("Audio init... ");
 
-  auto config = i2s.defaultConfig(TX_MODE);
-  config.pin_bck = I2S_BCLK;
-  config.pin_ws = I2S_LRC;
-  config.pin_data = I2S_DOUT;
-  config.buffer_size = 512;
-  config.buffer_count = 16;
-  i2s.begin(config);
+  auto cfg = i2s.defaultConfig(TX_MODE);
+  cfg.pin_bck = I2S_BCLK;
+  cfg.pin_ws = I2S_LRC;
+  cfg.pin_data = I2S_DOUT;
+  cfg.buffer_size = 512;
+  cfg.buffer_count = 16;
+  i2s.begin(cfg);
 
-  volume.begin(config);
+  volume.begin(cfg);
   volume.setVolume(currentVolume);
 
   outMp3.begin();
@@ -249,11 +259,18 @@ void AudioHandler::freeDecoderHeap() {
   mp3Decoder.end(); // releases ~29 KB Helix context — call before WiFi/SSL to ease heap pressure
 }
 
+bool AudioHandler::checkStreamDrop() {
+  if (!s_radioStreamDrop) return false;
+  s_radioStreamDrop = false;
+  return true;
+}
+
 void AudioHandler::setRadioMode(bool r) { radioMode = r; }
 void AudioHandler::setRadioTitle(const String& t) { radioTitle = t; }
 
 void AudioHandler::stop() {
   killRadioTask();
+  s_radioStreamDrop = false;
   if (audioFile) audioFile.close();
   radioMode = false;
   playing = false;

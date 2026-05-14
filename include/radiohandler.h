@@ -5,6 +5,7 @@
 
 class RadioHandler {
 public:
+  bool        begin();                        // allocate SSL heap reservation at startup
   bool        play(const char* urlWithName);  // "https://...|Station Name"
   void        stop();
   void        loop(); // call from main loop — starts playback when async connect finishes

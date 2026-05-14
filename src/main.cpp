@@ -19,6 +19,7 @@ void setup() {
   if (!sdCard.begin()) { display.showText("SD Fehler!"); while(1); }
   if (!mapping.begin()) Serial.println("Kein Mapping");
   if (!audio.begin())  { display.showText("Audio Fehler!"); while(1); }
+  radio.begin();        // allocate SSL heap reservation from clean startup heap
   if (!rfid.begin()) Serial.println("Kein RFID");
   buttons.begin();
 
@@ -73,11 +74,10 @@ void loop() {
       if (path.startsWith("http")) {
         radio.play(path.c_str());
       } else {
-        // Only disconnect WiFi if stream was established (not mid-connect):
-        // force-killing the connect task can leave a pending lwIP DNS callback,
-        // and WiFi.mode(WIFI_OFF) deadlocks in that state.
+        // Only disconnect WiFi when the stream is established (not mid-connect).
+        // Calling WiFi.mode(WIFI_OFF) while DNS is in-flight can deadlock lwIP.
         bool wasStreaming = radio.isActive() && !radio.isConnecting();
-        radio.stop();           // tears down ICYStream, radio task, and any in-progress connect
+        radio.stop();
         if (wasStreaming) wifiConn.disconnect();
         audio.playFolder(path.c_str());
       }

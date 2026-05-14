@@ -4,7 +4,8 @@
       "Bash(git add *)",
       "Bash(git commit -m ' *)",
       "Bash(git commit -m 'fix\\(display\\): make drawScreen\\(\\) public for FreeRTOS task access *)",
-      "Bash(git commit -m 'fix\\(buttons\\): proper per-button debounce — stops cursor jumping *)"
+      "Bash(git commit -m 'fix\\(buttons\\): proper per-button debounce — stops cursor jumping *)",
+      "PowerShell(Get-ChildItem \"$env:USERPROFILE\\\\.platformio\" -Recurse -Filter \"pio.exe\" -ErrorAction SilentlyContinue | Select-Object FullName)"
     ]
   }
 }

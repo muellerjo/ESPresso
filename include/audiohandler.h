@@ -13,7 +13,8 @@ public:
   void setRadioMode(bool r);
   void setRadioTitle(const String& title);
   void stop();
-  void freeDecoderHeap(); // frees MP3 decoder heap — call before WiFi/SSL connect
+  void freeDecoderHeap();  // frees MP3 decoder heap — call before WiFi/SSL connect
+  bool checkStreamDrop();  // returns true (once) when radio stream starved for >5 s
   void pause();
   void resume();
   void togglePause();
